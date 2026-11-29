@@ -12,6 +12,10 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: 20) {
                 colimaCard
 
+                if appState.isActivityRunning || !appState.colimaLogs.isEmpty {
+                    ColimaLogPanel()
+                }
+
                 LazyVGrid(columns: columns, spacing: 12) {
                     metricCard(
                         title: "Containers",
@@ -64,7 +68,7 @@ struct DashboardView: View {
             .padding(20)
         }
         .navigationTitle("Dashboard")
-        .navigationSubtitle(appState.isDockerAvailable ? "Docker Engine Ready" : "Colima Stopped")
+        .navigationSubtitle(appState.isDockerAvailable ? "Colima Running" : "Colima Stopped")
     }
 
     private var colimaCard: some View {

@@ -29,10 +29,17 @@ enum ComposeActionKind: Sendable {
 @Observable
 @MainActor
 final class AppState {
-    // MARK: - Colima State
+    // MARK: - Colima & Activity State
     var profiles: [ColimaProfile] = []
     var selectedProfileName: String = "default"
     var isColimaTransitioning = false
+    var isComposeStarting = false
+    var colimaActionTitle: String?
+    var colimaLogs: [String] = []
+
+    var isActivityRunning: Bool {
+        isColimaTransitioning || isComposeStarting
+    }
 
     // MARK: - Docker State
     var containers: [ContainerInfo] = []
@@ -221,7 +228,7 @@ final class AppState {
 
         ensureEventStreamRunning()
 
-        async let containersTask = fetchContainers(suppressTransientSocketError: silent)
+        async let containersTask = fetchContainers(suppressTransientSocketError: true)
         async let stacksTask = fetchComposeStacks()
         async let imagesTask = fetchImages()
         async let volumesTask = fetchVolumes()
@@ -330,27 +337,42 @@ final class AppState {
 
     // MARK: - Colima Actions
 
+    func dismissColimaLogs() {
+        guard !isActivityRunning else { return }
+        colimaLogs.removeAll()
+        colimaActionTitle = nil
+    }
+
     func toggleColima() async {
         guard !isColimaTransitioning else { return }
         isColimaTransitioning = true
+        colimaLogs.removeAll()
         defer { isColimaTransitioning = false }
+
+        let logHandler: @Sendable (String) -> Void = { [weak self] line in
+            Task { @MainActor in
+                self?.colimaLogs.append(line)
+            }
+        }
 
         do {
             if activeProfile?.isRunning == true {
-                statusBanner = "Stopping Colima (\(selectedProfileName))…"
+                colimaActionTitle = "Stopping Colima (\(selectedProfileName))…"
                 eventStreamTask?.cancel()
                 eventStreamTask = nil
-                try await colimaService.stop(profile: selectedProfileName)
+                try await colimaService.stop(profile: selectedProfileName, onLogLine: logHandler)
+                colimaActionTitle = "Colima Stopped"
             } else {
-                statusBanner = "Starting Colima (\(selectedProfileName))…"
-                try await colimaService.start(profile: selectedProfileName)
-                statusBanner = "Waiting for Docker daemon…"
+                colimaActionTitle = "Starting Colima (\(selectedProfileName))…"
+                try await colimaService.start(profile: selectedProfileName, onLogLine: logHandler)
+                colimaLogs.append("Waiting for Docker daemon…")
                 await waitForDockerSocket()
+                colimaActionTitle = "Colima Running"
             }
-            statusBanner = nil
             await refreshAll(silent: true)
         } catch {
-            statusBanner = nil
+            colimaActionTitle = "Colima Error"
+            colimaLogs.append(error.localizedDescription)
             errorMessage = error.localizedDescription
         }
     }
@@ -358,19 +380,27 @@ final class AppState {
     func restartColima() async {
         guard !isColimaTransitioning else { return }
         isColimaTransitioning = true
+        colimaLogs.removeAll()
         defer { isColimaTransitioning = false }
 
+        let logHandler: @Sendable (String) -> Void = { [weak self] line in
+            Task { @MainActor in
+                self?.colimaLogs.append(line)
+            }
+        }
+
         do {
-            statusBanner = "Restarting Colima (\(selectedProfileName))…"
+            colimaActionTitle = "Restarting Colima (\(selectedProfileName))…"
             eventStreamTask?.cancel()
             eventStreamTask = nil
-            try await colimaService.restart(profile: selectedProfileName)
-            statusBanner = "Waiting for Docker daemon…"
+            try await colimaService.restart(profile: selectedProfileName, onLogLine: logHandler)
+            colimaLogs.append("Waiting for Docker daemon…")
             await waitForDockerSocket()
-            statusBanner = nil
+            colimaActionTitle = "Colima Running"
             await refreshAll(silent: true)
         } catch {
-            statusBanner = nil
+            colimaActionTitle = "Colima Error"
+            colimaLogs.append(error.localizedDescription)
             errorMessage = error.localizedDescription
         }
     }
@@ -458,10 +488,61 @@ final class AppState {
     // MARK: - Compose Actions
 
     func composeUp(fileURL: URL) async {
-        await performAction(banner: "Starting Compose stack…") {
-            try await self.composeService.up(configFile: fileURL)
-            await self.refreshAll(silent: true)
+        let standardized = fileURL.standardizedFileURL
+        let folderName = fileURL.deletingLastPathComponent().lastPathComponent
+
+        if let existing = composeStacks.first(where: {
+            $0.primaryConfigFileURL?.standardizedFileURL == standardized
+                || $0.name.caseInsensitiveCompare(folderName) == .orderedSame
+        }) {
+            errorMessage = "Compose stack \"\(existing.name)\" is already in the app."
+            return
         }
+
+        guard !isComposeStarting else { return }
+        isComposeStarting = true
+        colimaLogs.removeAll()
+        colimaActionTitle = "Starting \(folderName)…"
+        defer { isComposeStarting = false }
+
+        let logHandler: @Sendable (String) -> Void = { [weak self] line in
+            Task { @MainActor in
+                self?.colimaLogs.append(line)
+            }
+        }
+
+        do {
+            try await composeService.up(configFile: fileURL, onOutputLine: logHandler)
+            colimaActionTitle = "\(folderName) Ready"
+            await refreshAll(silent: true)
+            if let added = composeStacks.first(where: {
+                $0.primaryConfigFileURL?.standardizedFileURL == standardized
+                    || $0.name.caseInsensitiveCompare(folderName) == .orderedSame
+            }) {
+                sidebarSelection = .composeStack(added.name)
+            }
+        } catch {
+            let friendly = Self.formatComposeError(error)
+            colimaActionTitle = "Compose Failed"
+            colimaLogs.append(friendly)
+            errorMessage = friendly
+        }
+    }
+
+    private static func formatComposeError(_ error: Error) -> String {
+        let raw = error.localizedDescription
+        if raw.localizedCaseInsensitiveContains("is already in use")
+            || raw.localizedCaseInsensitiveContains("Conflict.") {
+            return "A container from this Compose stack already exists or is already running."
+        }
+        let lines = raw
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if let lastLine = lines.last, lines.count > 2 {
+            return lastLine
+        }
+        return raw
     }
 
     func composeStart(stack: ComposeStack) async {

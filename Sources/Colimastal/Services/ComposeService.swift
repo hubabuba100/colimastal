@@ -16,11 +16,16 @@ struct ComposeService: Sendable {
         return try JSONDecoder().decode([ComposeStack].self, from: data)
     }
 
-    func up(configFile: URL) async throws {
-        _ = try await runner.run(
+    func up(configFile: URL, onOutputLine: (@Sendable (String) -> Void)? = nil) async throws {
+        _ = try await runner.runDetachedGroup(
             binary: "docker",
-            arguments: ["compose", "-f", configFile.path, "up", "-d"],
-            workingDirectory: configFile.deletingLastPathComponent()
+            arguments: [
+                "compose",
+                "-f", configFile.path,
+                "--project-directory", configFile.deletingLastPathComponent().path,
+                "up", "-d"
+            ],
+            onOutputLine: onOutputLine
         )
     }
 

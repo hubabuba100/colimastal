@@ -9,28 +9,28 @@ struct ColimaService: Sendable {
         return Self.parseProfiles(from: output)
     }
 
-    func start(profile: String) async throws {
+    func start(profile: String, onLogLine: (@Sendable (String) -> Void)? = nil) async throws {
         var args = ["start"]
         if profile != "default" {
             args.append(contentsOf: ["--profile", profile])
         }
-        _ = try await runner.run(binary: "colima", arguments: args)
+        _ = try await runner.runDetachedGroup(binary: "colima", arguments: args, onOutputLine: onLogLine)
     }
 
-    func stop(profile: String) async throws {
+    func stop(profile: String, onLogLine: (@Sendable (String) -> Void)? = nil) async throws {
         var args = ["stop"]
         if profile != "default" {
             args.append(contentsOf: ["--profile", profile])
         }
-        _ = try await runner.run(binary: "colima", arguments: args)
+        _ = try await runner.runDetachedGroup(binary: "colima", arguments: args, onOutputLine: onLogLine)
     }
 
-    func restart(profile: String) async throws {
+    func restart(profile: String, onLogLine: (@Sendable (String) -> Void)? = nil) async throws {
         var args = ["restart"]
         if profile != "default" {
             args.append(contentsOf: ["--profile", profile])
         }
-        _ = try await runner.run(binary: "colima", arguments: args)
+        _ = try await runner.runDetachedGroup(binary: "colima", arguments: args, onOutputLine: onLogLine)
     }
 
     /// Resolves the best available Docker Unix socket path for a given profile.

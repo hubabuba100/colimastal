@@ -57,11 +57,11 @@ struct ContainerDetailView: View {
             HStack(spacing: 14) {
                 if let stats = appState.statsByContainerID[container.id], container.isRunning {
                     Label(String(format: "CPU %.1f%%", stats.cpuPercent), systemImage: "cpu")
-                        .font(.caption.monospacedDigit())
+                        .font(.caption)
                         .foregroundStyle(.secondary)
 
                     Label(stats.memoryFormatted, systemImage: "memorychip")
-                        .font(.caption.monospacedDigit())
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
@@ -74,7 +74,7 @@ struct ContainerDetailView: View {
                                 }
                             } label: {
                                 Label("localhost:\(String(port.publicPort ?? 0))", systemImage: "arrow.up.right.square")
-                                    .font(.caption.monospaced())
+                                    .font(.caption)
                             }
                             .buttonStyle(.link)
                         }

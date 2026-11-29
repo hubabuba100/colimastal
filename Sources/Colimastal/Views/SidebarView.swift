@@ -61,7 +61,7 @@ struct SidebarView: View {
     private func stackHealthColor(_ health: StackHealth) -> Color {
         switch health {
         case .allRunning: return .green
-        case .partial: return .yellow
+        case .partial: return .orange
         case .stopped: return .red
         }
     }

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
+  <title>Square desk</title>
+  <g fill="#000">
+    <path d="M8.14 2.13l1.35.43v9.1l-1.35-.43z"/>
+    <path d="M2.53 5.73l1.35.43v9.1l-1.35-.43z"/>
+    <path d="M16.12 4.65l1.35.43v9.1l-1.35-.43z"/>
+    <path d="M10.51 8.25l1.35.43v9.1l-1.35-.43z"/>
+    <path d="M2 6.03 8.59 1.8 18 4.77v.85l-6.59 4.23L2 6.88z"/>
+  </g>
+</svg>

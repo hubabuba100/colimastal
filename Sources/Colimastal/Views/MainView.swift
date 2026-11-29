@@ -38,6 +38,14 @@ struct MainView: View {
             }
         }
         .searchable(text: $state.searchText, placement: .toolbar, prompt: "Filter")
+        .overlay(alignment: .bottomTrailing) {
+            if appState.sidebarSelection != .dashboard,
+               appState.isActivityRunning || !appState.colimaLogs.isEmpty {
+                ColimaLogPanel()
+                    .frame(maxWidth: 480)
+                    .padding(16)
+            }
+        }
         .alert("Error", isPresented: Binding(
             get: { appState.errorMessage != nil },
             set: { if !$0 { appState.errorMessage = nil } }
