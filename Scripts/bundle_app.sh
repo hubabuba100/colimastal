@@ -9,7 +9,7 @@ CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 LOGO_PNG="$ROOT_DIR/Branding/colimastal-logo-background.png"
-MENU_ICON_SVG="$ROOT_DIR/Branding/colimastal-menu-icon.svg"
+MENU_ICON_SVG="$ROOT_DIR/Resources/menu-icon.svg"
 
 echo "Building $APP_NAME (release)..."
 swift build -c release --package-path "$ROOT_DIR"
