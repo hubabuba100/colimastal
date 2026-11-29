@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Colimastal | Native macOS UI for Colima, Docker &amp; Docker Compose</title>
+  <meta name="description" content="Colimastal is a minimalistic, Apple-native macOS SwiftUI desktop UI for Colima with Docker and Docker Compose." />
+  <meta name="keywords" content="Colima, Docker, Docker Compose, macOS, SwiftUI, container manager, Colima GUI, Docker GUI, Apple Silicon" />
+  <meta name="author" content="Huba Gergely Nagy" />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#a9cf37" />
+  <link rel="canonical" href="https://hubabuba100.github.io/colimastal/" />
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Colimastal" />
+  <meta property="og:title" content="Colimastal | Native macOS UI for Colima &amp; Docker" />
+  <meta property="og:description" content="A minimalistic, Apple-native macOS desktop UI for Colima with Docker and Docker Compose." />
+  <meta property="og:url" content="https://hubabuba100.github.io/colimastal/" />
+  <meta property="og:image" content="https://hubabuba100.github.io/colimastal/assets/logo.png" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Colimastal | Native macOS UI for Colima &amp; Docker" />
+  <meta name="twitter:description" content="A minimalistic, Apple-native macOS desktop UI for Colima with Docker and Docker Compose." />
+  <meta name="twitter:image" content="https://hubabuba100.github.io/colimastal/assets/logo.png" />
+
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="stylesheet" href="styles.css" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Colimastal",
+    "description": "A minimalistic, Apple-native macOS desktop UI for Colima with Docker and Docker Compose.",
+    "operatingSystem": "macOS 26.0+",
+    "applicationCategory": "DeveloperApplication",
+    "softwareVersion": "0.1.0",
+    "url": "https://hubabuba100.github.io/colimastal/",
+    "downloadUrl": "https://github.com/hubabuba100/colimastal/releases",
+    "license": "https://opensource.org/licenses/MIT",
+    "author": {
+      "@type": "Person",
+      "name": "Huba Gergely Nagy"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#">
+        <img src="assets/logo.png" alt="Colimastal logo" />
+        <span>Colimastal</span>
+      </a>
+      <button class="nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="primary-nav">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+      </button>
+      <nav aria-label="Primary">
+        <ul id="primary-nav" class="nav-links">
+          <li><a href="#screenshots">Screenshots</a></li>
+          <li><a href="#features">Features</a></li>
+          <li><a href="#install">Install</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <img class="hero-logo" src="assets/logo.png" alt="Colimastal app icon" />
+      <h1>Colimastal</h1>
+      <p>A minimalistic, Apple-native macOS desktop UI for Colima with Docker and Docker Compose.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/hubabuba100/colimastal/releases">Download</a>
+        <a class="btn btn-secondary" href="https://github.com/hubabuba100/colimastal" target="_blank" rel="noopener">View on GitHub</a>
+      </div>
+    </section>
+
+    <section id="screenshots" class="screenshots-section">
+      <div class="carousel">
+        <button class="carousel-btn carousel-prev" type="button" aria-label="Previous screenshot">
+          <img class="arrow-icon" src="assets/prev.svg" alt="" />
+        </button>
+
+        <div class="carousel-track" role="region" aria-label="Screenshots carousel">
+          <button class="carousel-slide" type="button">
+            <img src="screenshots/dashboard.png" alt="Dashboard view" />
+          </button>
+          <button class="carousel-slide" type="button">
+            <img src="screenshots/containers.png" alt="Containers view" />
+          </button>
+          <button class="carousel-slide" type="button">
+            <img src="screenshots/compose.png" alt="Compose view" />
+          </button>
+          <button class="carousel-slide" type="button">
+            <img src="screenshots/images.png" alt="Images view" />
+          </button>
+        </div>
+
+        <button class="carousel-btn carousel-next" type="button" aria-label="Next screenshot">
+          <img class="arrow-icon" src="assets/next.svg" alt="" />
+        </button>
+      </div>
+      <div class="carousel-dots" aria-label="Slide pagination"></div>
+    </section>
+
+    <section id="features">
+      <h2 class="section-title">Features</h2>
+
+      <div class="features-grid">
+        <div class="feature-card">
+          <h3>Written in Swift</h3>
+          <p>Small resource footprint and native look on macOS</p>
+        </div>
+        <div class="feature-card">
+          <h3>Colima VM Lifecycle</h3>
+          <p>Start, stop, and restart Colima directly from Colimastal</p>
+        </div>
+        <div class="feature-card">
+          <h3>Docker Compose</h3>
+          <p>Auto-discovers Compose stacks, stack-wide Start/Stop/Restart/Down controls, and drag-and-drop compose build</p>
+        </div>
+        <div class="feature-card">
+          <h3>Containers &amp; Shell</h3>
+          <p>Inspect CPU and memory stats and launch an interactive shell in Terminal</p>
+        </div>
+        <div class="feature-card">
+          <h3>Images &amp; Volumes</h3>
+          <p>Manage images and volumes directly from the app</p>
+        </div>
+        <div class="feature-card">
+          <h3>Menu Bar Extra</h3>
+          <p>Quickly check Colima status and stop running containers from the macOS menu bar</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="install">
+      <h2 class="section-title">Installation</h2>
+      <p class="section-subtitle">Requires macOS 26.0+ with Colima and Docker CLI installed.</p>
+
+      <div class="install-card">
+        <ol>
+          <li>Download the latest version from <a href="https://github.com/hubabuba100/colimastal/releases" target="_blank" rel="noopener">GitHub Releases</a>.</li>
+          <li>Double-click the <code>.dmg</code> and drag <strong>Colimastal</strong> into <strong>Applications</strong>.</li>
+          <li>On first launch, Control-click <code>Colimastal.app</code> and choose <strong>Open</strong> (or clear quarantine if unsigned):</li>
+        </ol>
+        <pre><code>xattr -cr /Applications/Colimastal.app</code></pre>
+
+        <p class="build-note">Or build from source:</p>
+        <pre><code>swift test
+./Scripts/bundle_app.sh
+open build/Colimastal.app</code></pre>
+      </div>
+    </section>
+  </main>
+
+  <footer class="container">
+    <span>MIT License · Copyright © 2026 Huba Gergely Nagy</span>
+    <div class="footer-links">
+      <a href="https://github.com/hubabuba100/colimastal" target="_blank" rel="noopener">GitHub</a>
+      <a href="mailto:nagy.huba.gergely@gmail.com">Contact</a>
+    </div>
+  </footer>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview" hidden>
+    <button class="lightbox-close" type="button" aria-label="Close preview">&times;</button>
+    <button class="lightbox-nav lightbox-prev" type="button" aria-label="Previous image">
+      <img class="arrow-icon" src="assets/prev.svg" alt="" />
+    </button>
+    <figure class="lightbox-figure">
+      <img id="lightbox-img" src="" alt="" />
+    </figure>
+    <button class="lightbox-nav lightbox-next" type="button" aria-label="Next image">
+      <img class="arrow-icon" src="assets/next.svg" alt="" />
+    </button>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

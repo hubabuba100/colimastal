@@ -1,0 +1,27 @@
+# Colimastal
+
+> A minimalistic, Apple-native macOS desktop UI for Colima, Docker containers, live logs, and Docker Compose, built with SwiftUI and Liquid Glass.
+
+## Overview
+
+Colimastal provides a lightweight native macOS interface for managing Colima VMs, Docker containers, Docker Compose stacks, images, and volumes without heavy Electron runtimes. It connects directly to Colima's Docker Engine Unix socket (`~/.colima/<profile>/docker.sock`) via `Network.framework` and runs `colima` in a detached process group so VMs keep running after closing the app.
+
+## Key Features
+
+- **Colima VM Lifecycle**: Start, stop, and restart Colima profiles with live startup/shutdown logs directly in the app.
+- **Containers & Live Logs**: View running and stopped containers, inspect live CPU and memory usage, open clickable `localhost:<port>` links, launch interactive Terminal shells, and stream logs with ANSI color rendering, timestamps, Follow mode, `Cmd+F` search, and `.log` export.
+- **Docker Compose**: Auto-discovers Compose stacks with green/yellow/red health indicators, stack-wide Start/Stop/Restart/Down toolbar controls, and drag-and-drop `compose.yml` launch.
+- **Images & Volumes**: Active/inactive indicators, Inactive filter, per-item deletion, and one-click unused resource pruning.
+- **Menu Bar Extra**: Quick access to Colima status and running containers from the macOS menu bar.
+
+## Requirements
+
+- macOS 26.0 or later
+- Colima and Docker CLI (`brew install colima docker docker-compose`)
+
+## Links
+
+- [Website](https://hubabuba100.github.io/colimastal/)
+- [GitHub Repository](https://github.com/hubabuba100/colimastal)
+- [GitHub Releases (DMG Downloads)](https://github.com/hubabuba100/colimastal/releases)
+- [MIT License](https://github.com/hubabuba100/colimastal/blob/main/LICENSE.txt)

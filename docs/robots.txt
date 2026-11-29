@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://hubabuba100.github.io/colimastal/sitemap.xml
