@@ -409,9 +409,116 @@ final class DockerSocketClient: Sendable {
         receiveNext()
     }
 
+    // MARK: - Container Exec & Archive
+
+    /// Runs a non-interactive command inside a running container and returns its exit code and demultiplexed output.
+    func execCommand(containerID: String, command: [String]) async throws -> (exitCode: Int, stdout: String, stderr: String) {
+        let createPayload: [String: Any] = [
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "Tty": false,
+            "Cmd": command
+        ]
+        let createBody = try JSONSerialization.data(withJSONObject: createPayload)
+        let createData = try await request(
+            method: "POST",
+            path: "/containers/\(containerID)/exec",
+            headers: ["Content-Type": "application/json"],
+            body: createBody
+        )
+        guard let createJSON = try JSONSerialization.jsonObject(with: createData) as? [String: Any],
+              let execID = createJSON["Id"] as? String else {
+            throw DockerSocketError.invalidResponse
+        }
+
+        let startPayload: [String: Any] = [
+            "Detach": false,
+            "Tty": false
+        ]
+        let startBody = try JSONSerialization.data(withJSONObject: startPayload)
+        let streamData = try await request(
+            method: "POST",
+            path: "/exec/\(execID)/start",
+            headers: ["Content-Type": "application/json"],
+            body: startBody
+        )
+
+        let (stdout, stderr) = Self.demultiplexExecOutput(streamData)
+
+        let inspectData = try await request(method: "GET", path: "/exec/\(execID)/json")
+        let inspectJSON = try JSONSerialization.jsonObject(with: inspectData) as? [String: Any]
+        let exitCode = (inspectJSON?["ExitCode"] as? NSNumber)?.intValue ?? 0
+
+        return (exitCode, stdout, stderr)
+    }
+
+    func getContainerArchive(id: String, path: String) async throws -> Data {
+        let encoded = Self.encodeQueryValue(path)
+        return try await request(method: "GET", path: "/containers/\(id)/archive?path=\(encoded)")
+    }
+
+    func putContainerArchive(id: String, destinationDir: String, tarData: Data) async throws {
+        let encoded = Self.encodeQueryValue(destinationDir)
+        _ = try await request(
+            method: "PUT",
+            path: "/containers/\(id)/archive?path=\(encoded)",
+            headers: ["Content-Type": "application/x-tar"],
+            body: tarData
+        )
+    }
+
+    private static func encodeQueryValue(_ value: String) -> String {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&+=?")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+    }
+
+    static func demultiplexExecOutput(_ data: Data) -> (stdout: String, stderr: String) {
+        guard !data.isEmpty else { return ("", "") }
+
+        // Check if Docker 8-byte multiplexed header is present
+        if data.count >= 8,
+           (data[data.startIndex] == 1 || data[data.startIndex] == 2),
+           data[data.startIndex + 1] == 0,
+           data[data.startIndex + 2] == 0,
+           data[data.startIndex + 3] == 0 {
+            var stdoutData = Data()
+            var stderrData = Data()
+            var offset = data.startIndex
+            while offset + 8 <= data.endIndex {
+                let streamByte = data[offset]
+                let size = (Int(data[offset + 4]) << 24)
+                    | (Int(data[offset + 5]) << 16)
+                    | (Int(data[offset + 6]) << 8)
+                    | Int(data[offset + 7])
+                let payloadStart = offset + 8
+                let payloadEnd = payloadStart + size
+                guard payloadEnd <= data.endIndex else { break }
+                let slice = data[payloadStart..<payloadEnd]
+                if streamByte == 2 {
+                    stderrData.append(slice)
+                } else {
+                    stdoutData.append(slice)
+                }
+                offset = payloadEnd
+            }
+            return (
+                String(decoding: stdoutData, as: UTF8.self),
+                String(decoding: stderrData, as: UTF8.self)
+            )
+        }
+
+        return (String(decoding: data, as: UTF8.self), "")
+    }
+
     // MARK: - Generic HTTP Request
 
-    private func request(method: String, path: String) async throws -> Data {
+    private func request(
+        method: String,
+        path: String,
+        headers: [String: String] = [:],
+        body: Data? = nil
+    ) async throws -> Data {
         guard FileManager.default.fileExists(atPath: socketPath) else {
             throw DockerSocketError.socketNotFound(socketPath)
         }
@@ -423,8 +530,21 @@ final class DockerSocketClient: Sendable {
             connection.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
-                    let req = "\(method) \(path) HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
-                    connection.send(content: Data(req.utf8), completion: .contentProcessed { sendError in
+                    let bodyData = body ?? Data()
+                    var headerLines = [
+                        "\(method) \(path) HTTP/1.1",
+                        "Host: localhost",
+                        "Connection: close",
+                        "Content-Length: \(bodyData.count)"
+                    ]
+                    for (key, value) in headers {
+                        headerLines.append("\(key): \(value)")
+                    }
+                    var reqData = Data((headerLines.joined(separator: "\r\n") + "\r\n\r\n").utf8)
+                    if !bodyData.isEmpty {
+                        reqData.append(bodyData)
+                    }
+                    connection.send(content: reqData, completion: .contentProcessed { sendError in
                         if let sendError {
                             continuation.resume(throwing: sendError)
                             connection.cancel()

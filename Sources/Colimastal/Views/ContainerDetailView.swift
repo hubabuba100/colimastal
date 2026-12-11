@@ -1,18 +1,32 @@
 import SwiftUI
 
 struct ContainerDetailView: View {
+    enum DetailTab: String, CaseIterable {
+        case logs = "Logs"
+        case files = "Files"
+    }
+
     @Environment(AppState.self) private var appState
     @Environment(\.openURL) private var openURL
     let container: ContainerInfo
+    @State private var selectedTab: DetailTab = .logs
 
     var body: some View {
         VStack(spacing: 0) {
             headerView
             Divider()
-            LiveLogsView(
-                container: container,
-                socketPath: appState.currentSocketPath
-            )
+            switch selectedTab {
+            case .logs:
+                LiveLogsView(
+                    container: container,
+                    socketPath: appState.currentSocketPath
+                )
+            case .files:
+                ContainerFilesView(
+                    container: container,
+                    socketPath: appState.currentSocketPath
+                )
+            }
         }
         .task(id: "\(container.id)-\(container.isRunning)") {
             while !Task.isCancelled && container.isRunning {
@@ -40,7 +54,45 @@ struct ContainerDetailView: View {
                             .font(.caption.monospaced())
                             .foregroundStyle(.tertiary)
                     }
+                    HStack(spacing: 14) {
+                        if let stats = appState.statsByContainerID[container.id], container.isRunning {
+                            Label(String(format: "CPU %.1f%%", stats.cpuPercent), systemImage: "cpu")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
+                            Label(stats.memoryFormatted, systemImage: "memorychip")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        if !container.publicPorts.isEmpty {
+                            HStack(spacing: 6) {
+                                ForEach(container.publicPorts) { port in
+                                    Button {
+                                        if let url = port.localhostURL {
+                                            openURL(url)
+                                        }
+                                    } label: {
+                                        Label("localhost:\(String(port.publicPort ?? 0))", systemImage: "arrow.up.right.square")
+                                            .font(.caption)
+                                    }
+                                    .buttonStyle(.link)
+                                }
+                            }
+                        }
+                    }
                 }
+
+                Spacer()
+
+                Picker("View", selection: $selectedTab) {
+                    ForEach(DetailTab.allCases, id: \.self) { tab in
+                        Text(tab.rawValue).tag(tab)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 140)
 
                 Spacer()
 
@@ -54,33 +106,6 @@ struct ContainerDetailView: View {
                 }
             }
 
-            HStack(spacing: 14) {
-                if let stats = appState.statsByContainerID[container.id], container.isRunning {
-                    Label(String(format: "CPU %.1f%%", stats.cpuPercent), systemImage: "cpu")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Label(stats.memoryFormatted, systemImage: "memorychip")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                if !container.publicPorts.isEmpty {
-                    HStack(spacing: 6) {
-                        ForEach(container.publicPorts) { port in
-                            Button {
-                                if let url = port.localhostURL {
-                                    openURL(url)
-                                }
-                            } label: {
-                                Label("localhost:\(String(port.publicPort ?? 0))", systemImage: "arrow.up.right.square")
-                                    .font(.caption)
-                            }
-                            .buttonStyle(.link)
-                        }
-                    }
-                }
-            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)

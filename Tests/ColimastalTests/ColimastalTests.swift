@@ -121,4 +121,82 @@ struct ColimastalTests {
         #expect(stack.health(matching: [runningC, stoppedC]) == .partial)
         #expect(stack.health(matching: [stoppedC]) == .stopped)
     }
+
+    @Test("TarCodec roundtrips single file preserving mode, uid, gid, and data")
+    func tarCodecRoundtrip() throws {
+        let payload = Data("server { listen 80; }\n".utf8)
+        let archive = try TarCodec.archiveSingleFile(
+            name: "nginx.conf",
+            data: payload,
+            mode: 0o755,
+            uid: 1000,
+            gid: 1000,
+            mtime: 1_700_000_000
+        )
+        let extracted = try TarCodec.extractSingleFile(from: archive)
+        #expect(extracted.name == "nginx.conf")
+        #expect(extracted.data == payload)
+        #expect(extracted.mode == 0o755)
+        #expect(extracted.uid == 1000)
+        #expect(extracted.gid == 1000)
+    }
+
+    @Test("ContainerFileService parses GNU and BusyBox ls -la output")
+    func parseLSOutput() {
+        let output = """
+        total 48
+        drwxr-xr-x 1 root root 4096 Nov 30 14:22 .
+        drwxr-xr-x 1 root root 4096 Nov 30 14:22 ..
+        drwxr-xr-x 2 root root 4096 Nov 29 09:10 conf.d
+        -rw-r--r-- 1 root root  615 Nov 28 12:00 nginx.conf
+        -rw-r--r-- 1 root root   12 2026-11-30 15:01 my file with spaces.txt
+        lrwxrwxrwx 1 root root    7 Nov 27 08:00 bin -> usr/bin
+        crw-rw-rw- 1 root root 1, 3 Nov 27 08:00 null
+        """
+        let items = ContainerFileService.parseLSOutput(output, directoryPath: "/etc")
+        #expect(items.count == 5)
+        #expect(items[0].name == "conf.d")
+        #expect(items[0].isDirectory == true)
+        #expect(items[0].path == "/etc/conf.d")
+
+        let nginx = items.first { $0.name == "nginx.conf" }
+        #expect(nginx?.isRegularFile == true)
+        #expect(nginx?.size == 615)
+
+        let spaced = items.first { $0.name == "my file with spaces.txt" }
+        #expect(spaced?.path == "/etc/my file with spaces.txt")
+
+        let link = items.first { $0.name == "bin" }
+        #expect(link?.isSymlink == true)
+        #expect(link?.symlinkTarget == "usr/bin")
+    }
+
+    @Test("ContainerFileService normalizes and joins paths")
+    func pathHelpers() {
+        #expect(ContainerFileService.normalizePath("") == "/")
+        #expect(ContainerFileService.normalizePath("/etc//nginx/../nginx/conf.d/") == "/etc/nginx/conf.d")
+        #expect(ContainerFileService.joinPath("/", name: "etc") == "/etc")
+        #expect(ContainerFileService.joinPath("/etc", name: "nginx.conf") == "/etc/nginx.conf")
+        #expect(ContainerFileService.parentDirectory(of: "/etc/nginx/nginx.conf") == "/etc/nginx")
+        #expect(ContainerFileService.parentDirectory(of: "/etc") == "/")
+    }
+
+    @Test("DockerSocketClient demultiplexes exec stdout and stderr frames")
+    func execDemux() {
+        let outMsg = Data("hello\n".utf8)
+        var frame1 = Data([1, 0, 0, 0])
+        var len1 = UInt32(outMsg.count).bigEndian
+        frame1.append(Data(bytes: &len1, count: 4))
+        frame1.append(outMsg)
+
+        let errMsg = Data("oops\n".utf8)
+        var frame2 = Data([2, 0, 0, 0])
+        var len2 = UInt32(errMsg.count).bigEndian
+        frame2.append(Data(bytes: &len2, count: 4))
+        frame2.append(errMsg)
+
+        let (stdout, stderr) = DockerSocketClient.demultiplexExecOutput(frame1 + frame2)
+        #expect(stdout == "hello\n")
+        #expect(stderr == "oops\n")
+    }
 }

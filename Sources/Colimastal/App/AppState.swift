@@ -427,6 +427,7 @@ final class AppState {
     }
 
     func stopContainer(_ container: ContainerInfo) async {
+        ExternalEditCoordinator.shared.stopAllSessions(for: container.id)
         await performContainerAction(.stopping, for: container.id) {
             try await self.dockerClient.stopContainer(id: container.id)
             await self.fetchContainers()
@@ -441,6 +442,7 @@ final class AppState {
     }
 
     func removeContainer(_ container: ContainerInfo) async {
+        ExternalEditCoordinator.shared.stopAllSessions(for: container.id)
         await performContainerAction(.removing, for: container.id) {
             try await self.dockerClient.removeContainer(id: container.id, force: true)
             if self.selectedContainerID == container.id {
