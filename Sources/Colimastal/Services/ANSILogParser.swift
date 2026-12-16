@@ -75,22 +75,37 @@ enum ANSILogParser {
     static func attributedString(
         for input: String,
         defaultColor: NSColor,
-        font: NSFont
+        font: NSFont,
+        boldFont: NSFont? = nil,
+        defaultAttributes: [NSAttributedString.Key: Any]? = nil
     ) -> NSAttributedString {
+        let baseAttrs = defaultAttributes ?? [
+            .font: font,
+            .foregroundColor: defaultColor
+        ]
+        // Fast path when no ESC character is present.
+        guard input.contains("\u{1B}") else {
+            return NSAttributedString(string: input, attributes: baseAttrs)
+        }
+
         let segments = parse(input)
         let result = NSMutableAttributedString()
-        let boldFont = NSFont.monospacedSystemFont(ofSize: font.pointSize, weight: .semibold)
+        let resolvedBoldFont = boldFont ?? NSFont.monospacedSystemFont(ofSize: font.pointSize, weight: .semibold)
 
         for segment in segments {
-            let color = segment.style.foregroundColor ?? defaultColor
-            let segFont = segment.style.isBold ? boldFont : font
-            result.append(NSAttributedString(
-                string: segment.text,
-                attributes: [
-                    .font: segFont,
-                    .foregroundColor: color
-                ]
-            ))
+            if segment.style.foregroundColor == nil && !segment.style.isBold {
+                result.append(NSAttributedString(string: segment.text, attributes: baseAttrs))
+            } else {
+                let color = segment.style.foregroundColor ?? defaultColor
+                let segFont = segment.style.isBold ? resolvedBoldFont : font
+                result.append(NSAttributedString(
+                    string: segment.text,
+                    attributes: [
+                        .font: segFont,
+                        .foregroundColor: color
+                    ]
+                ))
+            }
         }
         return result
     }

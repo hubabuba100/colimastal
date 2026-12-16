@@ -248,8 +248,24 @@ final class DockerSocketClient: Sendable {
 
     // MARK: - Streaming Logs
 
-    func streamLogs(containerID: String, tail: Int = 300, timestamps: Bool = true) -> AsyncThrowingStream<[LogLine], Error> {
-        let path = "/containers/\(containerID)/logs?follow=true&stdout=true&stderr=true&timestamps=\(timestamps ? "true" : "false")&tail=\(tail)"
+    func streamLogs(
+        containerID: String,
+        tail: Int? = 300,
+        since: Int? = nil,
+        timestamps: Bool = true
+    ) -> AsyncThrowingStream<[LogLine], Error> {
+        var queryItems = [
+            "follow=true",
+            "stdout=true",
+            "stderr=true",
+            "timestamps=\(timestamps ? "true" : "false")"
+        ]
+        if let since {
+            queryItems.append("since=\(since)")
+        } else if let tail {
+            queryItems.append("tail=\(tail)")
+        }
+        let path = "/containers/\(containerID)/logs?\(queryItems.joined(separator: "&"))"
         let socketPath = self.socketPath
 
         return AsyncThrowingStream { continuation in
@@ -275,7 +291,7 @@ final class DockerSocketClient: Sendable {
                             connection.cancel()
                             return
                         }
-                        Self.readLogLoop(connection: connection, continuation: continuation)
+                        Self.readLogLoop(connection: connection, queue: queue, continuation: continuation)
                     })
                 case .failed(let error):
                     continuation.finish(throwing: DockerSocketError.connectionFailed(error.localizedDescription))
@@ -292,6 +308,7 @@ final class DockerSocketClient: Sendable {
 
     private static func readLogLoop(
         connection: NWConnection,
+        queue: DispatchQueue,
         continuation: AsyncThrowingStream<[LogLine], Error>.Continuation
     ) {
         let state = HTTPStreamState()
@@ -299,6 +316,7 @@ final class DockerSocketClient: Sendable {
             @Sendable func step() {
                 connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, isComplete, error in
                     if let error {
+                        state.flushPending(to: continuation)
                         continuation.finish(throwing: error)
                         connection.cancel()
                         return
@@ -309,7 +327,7 @@ final class DockerSocketClient: Sendable {
                         if !payloadToDemux.isEmpty {
                             let batch = state.demuxer.append(payloadToDemux)
                             if !batch.isEmpty {
-                                continuation.yield(batch)
+                                state.enqueue(batch, queue: queue, continuation: continuation)
                             }
                         }
                     }
@@ -317,8 +335,9 @@ final class DockerSocketClient: Sendable {
                     if isComplete || state.isChunkedFinished {
                         let flushed = state.demuxer.flush()
                         if !flushed.isEmpty {
-                            continuation.yield(flushed)
+                            state.pendingBatch.append(contentsOf: flushed)
                         }
+                        state.flushPending(to: continuation)
                         continuation.finish()
                         connection.cancel()
                     } else {
@@ -641,9 +660,40 @@ private final class HTTPStreamState: @unchecked Sendable {
     var rawBuffer = Data()
     var chunkDecoder = HTTPChunkedDecoder()
     var demuxer = DockerLogDemuxer()
+    var pendingBatch: [LogLine] = []
+    var flushWorkItem: DispatchWorkItem?
+
+    private let maxBatchSize = 500
 
     var isChunkedFinished: Bool {
         isChunked && chunkDecoder.isFinished
+    }
+
+    func enqueue(
+        _ lines: [LogLine],
+        queue: DispatchQueue,
+        continuation: AsyncThrowingStream<[LogLine], Error>.Continuation
+    ) {
+        pendingBatch.append(contentsOf: lines)
+        if pendingBatch.count >= maxBatchSize {
+            flushPending(to: continuation)
+            return
+        }
+        guard flushWorkItem == nil else { return }
+        let item = DispatchWorkItem { [weak self] in
+            self?.flushPending(to: continuation)
+        }
+        flushWorkItem = item
+        queue.asyncAfter(deadline: .now() + .milliseconds(40), execute: item)
+    }
+
+    func flushPending(to continuation: AsyncThrowingStream<[LogLine], Error>.Continuation) {
+        flushWorkItem?.cancel()
+        flushWorkItem = nil
+        guard !pendingBatch.isEmpty else { return }
+        let batch = pendingBatch
+        pendingBatch.removeAll(keepingCapacity: true)
+        continuation.yield(batch)
     }
 
     func extractBody(_ data: Data) -> Data {

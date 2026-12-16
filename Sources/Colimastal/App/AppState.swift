@@ -62,6 +62,7 @@ final class AppState {
     // MARK: - Services
     private let colimaService = ColimaService()
     private let composeService = ComposeService()
+    let logStore = ContainerLogStore()
     private var eventStreamTask: Task<Void, Never>?
     private var pollingTask: Task<Void, Never>?
 

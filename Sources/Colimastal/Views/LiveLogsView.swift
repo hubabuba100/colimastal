@@ -3,10 +3,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct LiveLogsView: View {
+    @Environment(AppState.self) private var appState
     let container: ContainerInfo
     let socketPath: String
 
-    @State private var lines: [LogLine] = []
     @State private var isFollowing = true
     @State private var showTimestamps = true
     @State private var filterText = ""
@@ -17,7 +17,9 @@ struct LiveLogsView: View {
     @State private var isStreaming = false
     @State private var streamGeneration = 0
 
-    private let maxLines = 5_000
+    private var lines: [LogLine] {
+        appState.logStore.lines(for: container.id)
+    }
 
     private var filteredLines: [LogLine] {
         let query = filterText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -59,7 +61,7 @@ struct LiveLogsView: View {
         } action: { _, isWide in
             isWideLayout = isWide
         }
-        .task(id: "\(container.id)-\(container.isRunning)-\(showTimestamps)-\(streamGeneration)") {
+        .task(id: "\(container.id)-\(container.isRunning)-\(streamGeneration)") {
             await startStreaming()
         }
         .background {
@@ -170,7 +172,7 @@ struct LiveLogsView: View {
             .help("Export .log")
 
             Button {
-                lines.removeAll()
+                appState.logStore.clear(containerID: container.id)
             } label: {
                 Image(systemName: "trash")
             }
@@ -184,23 +186,21 @@ struct LiveLogsView: View {
     }
 
     private func startStreaming() async {
-        lines.removeAll()
         streamError = nil
         isStreaming = true
         defer { isStreaming = false }
 
+        let since = appState.logStore.resumeSince(for: container.id)
         let client = DockerSocketClient(socketPath: socketPath)
         do {
             for try await batch in client.streamLogs(
                 containerID: container.id,
-                tail: 300,
-                timestamps: showTimestamps
+                tail: since == nil ? 300 : nil,
+                since: since,
+                timestamps: true
             ) {
                 if Task.isCancelled { break }
-                lines.append(contentsOf: batch)
-                if lines.count > maxLines {
-                    lines.removeFirst(lines.count - maxLines)
-                }
+                appState.logStore.append(batch, for: container.id)
             }
         } catch {
             if !Task.isCancelled {
@@ -247,7 +247,7 @@ private struct LogTextView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSScrollView()
+        let scrollView = LogScrollView()
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
@@ -258,13 +258,28 @@ private struct LogTextView: NSViewRepresentable {
         let textView = NSTextView()
         textView.isEditable = false
         textView.isSelectable = true
+        textView.isRichText = false
+        textView.importsGraphics = false
+        textView.allowsUndo = false
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.isContinuousSpellCheckingEnabled = false
+        textView.isGrammarCheckingEnabled = false
+        textView.isAutomaticLinkDetectionEnabled = false
+        textView.isAutomaticDataDetectionEnabled = false
+        textView.usesRuler = false
+        textView.usesInspectorBar = false
         textView.drawsBackground = true
         textView.backgroundColor = .textBackgroundColor
         textView.textContainerInset = NSSize(width: 10, height: 10)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
-        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.widthTracksTextView = false
+        textView.layoutManager?.allowsNonContiguousLayout = true
+        textView.layerContentsRedrawPolicy = .onSetNeedsDisplay
 
         scrollView.documentView = textView
         context.coordinator.textView = textView
@@ -276,66 +291,189 @@ private struct LogTextView: NSViewRepresentable {
               let textStorage = textView.textStorage else { return }
 
         let coord = context.coordinator
-        let lastID = lines.last?.id
-        if coord.lastCount == lines.count && coord.lastLineID == lastID && coord.lastShowTimestamps == showTimestamps {
+        if coord.renderedIDs.count == lines.count,
+           coord.renderedIDs.last == lines.last?.id,
+           coord.renderedIDs.first == lines.first?.id,
+           coord.lastShowTimestamps == showTimestamps {
+            if isFollowing && !coord.lastIsFollowing && !lines.isEmpty {
+                coord.lastIsFollowing = isFollowing
+                scrollToBottom(textView: textView, textStorage: textStorage)
+            } else {
+                coord.lastIsFollowing = isFollowing
+            }
             return
         }
 
-        let font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
-        let tsAttrs: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: NSColor.tertiaryLabelColor
-        ]
-        let stdoutAttrs: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: NSColor.labelColor
-        ]
-
-        // Fast incremental append if existing prefix is unchanged.
-        let canAppendIncrementally = coord.lastShowTimestamps == showTimestamps
-            && coord.lastCount > 0
-            && lines.count > coord.lastCount
-            && lines[coord.lastCount - 1].id == coord.lastLineID
-
-        if canAppendIncrementally {
-            let delta = NSMutableAttributedString()
-            for line in lines[coord.lastCount...] {
-                delta.append(NSAttributedString(string: "\n", attributes: stdoutAttrs))
-                if showTimestamps, let ts = line.timestamp {
-                    delta.append(NSAttributedString(string: "\(ts)  ", attributes: tsAttrs))
-                }
-                delta.append(ANSILogParser.attributedString(for: line.message, defaultColor: .labelColor, font: font))
-            }
-            textStorage.append(delta)
-        } else {
-            let attributed = NSMutableAttributedString()
-            for (index, line) in lines.enumerated() {
-                if showTimestamps, let ts = line.timestamp {
-                    attributed.append(NSAttributedString(string: "\(ts)  ", attributes: tsAttrs))
-                }
-                attributed.append(ANSILogParser.attributedString(for: line.message, defaultColor: .labelColor, font: font))
-                if index < lines.count - 1 {
-                    attributed.append(NSAttributedString(string: "\n", attributes: stdoutAttrs))
-                }
-            }
-            textStorage.setAttributedString(attributed)
+        if lines.isEmpty {
+            textStorage.setAttributedString(NSAttributedString())
+            coord.renderedIDs.removeAll(keepingCapacity: true)
+            coord.renderedCharLengths.removeAll(keepingCapacity: true)
+            coord.lastShowTimestamps = showTimestamps
+            coord.lastIsFollowing = isFollowing
+            return
         }
 
-        coord.lastCount = lines.count
-        coord.lastLineID = lastID
-        coord.lastShowTimestamps = showTimestamps
+        let font = coord.font
+        let boldFont = coord.boldFont
+        let tsAttrs = coord.tsAttrs
+        let stdoutAttrs = coord.stdoutAttrs
 
-        if isFollowing, !lines.isEmpty {
-            DispatchQueue.main.async {
-                textView.scrollToEndOfDocument(nil)
+        // Fast incremental path: handles pure appends and ring-buffer front-trims + appends.
+        if coord.lastShowTimestamps == showTimestamps,
+           !coord.renderedIDs.isEmpty,
+           let firstID = lines.first?.id,
+           let trimCount = coord.renderedIDs.firstIndex(of: firstID) {
+            let keptCount = coord.renderedIDs.count - trimCount
+            if lines.count >= keptCount,
+               lines[keptCount - 1].id == coord.renderedIDs.last {
+                let newLines = lines[keptCount...]
+                if trimCount > 0 || !newLines.isEmpty {
+                    textStorage.beginEditing()
+                    if trimCount > 0 {
+                        let deleteLength = coord.renderedCharLengths[..<trimCount].reduce(0, +)
+                        if deleteLength > 0, deleteLength <= textStorage.length {
+                            textStorage.deleteCharacters(in: NSRange(location: 0, length: deleteLength))
+                        }
+                        coord.renderedIDs.removeFirst(trimCount)
+                        coord.renderedCharLengths.removeFirst(trimCount)
+                    }
+                    if !newLines.isEmpty {
+                        let (delta, newLengths) = buildAttributedLines(
+                            newLines,
+                            showTimestamps: showTimestamps,
+                            font: font,
+                            boldFont: boldFont,
+                            tsAttrs: tsAttrs,
+                            stdoutAttrs: stdoutAttrs
+                        )
+                        textStorage.append(delta)
+                        coord.renderedIDs.append(contentsOf: newLines.map(\.id))
+                        coord.renderedCharLengths.append(contentsOf: newLengths)
+                    }
+                    textStorage.endEditing()
+                }
+                coord.lastIsFollowing = isFollowing
+                if isFollowing {
+                    scrollToBottom(textView: textView, textStorage: textStorage)
+                }
+                return
             }
+        }
+
+        // Full rebuild (initial load, filter change, or timestamp visibility toggle).
+        let (attributed, lengths) = buildAttributedLines(
+            lines,
+            showTimestamps: showTimestamps,
+            font: font,
+            boldFont: boldFont,
+            tsAttrs: tsAttrs,
+            stdoutAttrs: stdoutAttrs
+        )
+        textStorage.setAttributedString(attributed)
+        coord.renderedIDs = lines.map(\.id)
+        coord.renderedCharLengths = lengths
+        coord.lastShowTimestamps = showTimestamps
+        coord.lastIsFollowing = isFollowing
+
+        if isFollowing {
+            scrollToBottom(textView: textView, textStorage: textStorage)
+        }
+    }
+
+    private func buildAttributedLines<S: Sequence>(
+        _ sequence: S,
+        showTimestamps: Bool,
+        font: NSFont,
+        boldFont: NSFont,
+        tsAttrs: [NSAttributedString.Key: Any],
+        stdoutAttrs: [NSAttributedString.Key: Any]
+    ) -> (NSMutableAttributedString, [Int]) where S.Element == LogLine {
+        let result = NSMutableAttributedString()
+        var lengths: [Int] = []
+        let newline = NSAttributedString(string: "\n", attributes: stdoutAttrs)
+
+        for line in sequence {
+            let startLength = result.length
+            if showTimestamps, let ts = line.timestamp {
+                result.append(NSAttributedString(string: "\(ts)  ", attributes: tsAttrs))
+            }
+            result.append(ANSILogParser.attributedString(
+                for: line.message,
+                defaultColor: .labelColor,
+                font: font,
+                boldFont: boldFont,
+                defaultAttributes: stdoutAttrs
+            ))
+            result.append(newline)
+            lengths.append(result.length - startLength)
+        }
+        return (result, lengths)
+    }
+
+    private func scrollToBottom(textView: NSTextView, textStorage: NSTextStorage) {
+        let endRange = NSRange(location: textStorage.length, length: 0)
+        DispatchQueue.main.async {
+            textView.scrollRangeToVisible(endRange)
         }
     }
 
     final class Coordinator {
         weak var textView: NSTextView?
-        var lastCount: Int = 0
-        var lastLineID: UUID?
+        var renderedIDs: [UUID] = []
+        var renderedCharLengths: [Int] = []
         var lastShowTimestamps: Bool = true
+        var lastIsFollowing: Bool = true
+
+        let font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        let boldFont = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .semibold)
+        lazy var tsAttrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.tertiaryLabelColor
+        ]
+        lazy var stdoutAttrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.labelColor
+        ]
+    }
+}
+
+/// Defers `NSTextContainer` width re-wrapping during animated resizes (e.g. sidebar toggle)
+/// so AppKit does not re-layout thousands of lines on every animation frame.
+private final class LogScrollView: NSScrollView {
+    private var lastAppliedWidth: CGFloat = 0
+    private var pendingWidthUpdate: DispatchWorkItem?
+
+    override func layout() {
+        super.layout()
+        syncTextContainerWidth()
+    }
+
+    private func syncTextContainerWidth() {
+        guard let textView = documentView as? NSTextView,
+              let textContainer = textView.textContainer else { return }
+
+        let targetWidth = contentView.bounds.width
+        guard targetWidth > 0 else { return }
+
+        if lastAppliedWidth == 0 {
+            lastAppliedWidth = targetWidth
+            textContainer.containerSize = NSSize(width: targetWidth, height: .greatestFiniteMagnitude)
+            return
+        }
+
+        guard abs(targetWidth - lastAppliedWidth) > 0.5 else { return }
+
+        pendingWidthUpdate?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self,
+                  let textView = self.documentView as? NSTextView,
+                  let textContainer = textView.textContainer else { return }
+            let settledWidth = self.contentView.bounds.width
+            guard settledWidth > 0, abs(settledWidth - self.lastAppliedWidth) > 0.5 else { return }
+            self.lastAppliedWidth = settledWidth
+            textContainer.containerSize = NSSize(width: settledWidth, height: .greatestFiniteMagnitude)
+        }
+        pendingWidthUpdate = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(60), execute: item)
     }
 }
