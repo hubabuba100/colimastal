@@ -19,7 +19,7 @@ struct MainView: View {
             default:
                 HSplitView {
                     ContainerListView()
-                        .frame(minWidth: 280, idealWidth: 360, maxWidth: 480)
+                        .frame(minWidth: 240, idealWidth: 320, maxWidth: 440)
 
                     Group {
                         if let container = appState.selectedContainer {
@@ -33,7 +33,7 @@ struct MainView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
-                    .frame(minWidth: 420)
+                    .frame(minWidth: 380, maxWidth: .infinity)
                 }
             }
         }

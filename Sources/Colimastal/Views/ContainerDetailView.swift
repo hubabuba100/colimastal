@@ -10,6 +10,7 @@ struct ContainerDetailView: View {
     @Environment(\.openURL) private var openURL
     let container: ContainerInfo
     @State private var selectedTab: DetailTab = .logs
+    @State private var isWideHeader = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,6 +29,11 @@ struct ContainerDetailView: View {
                 )
             }
         }
+        .onGeometryChange(for: Bool.self) { proxy in
+            proxy.size.width >= 600
+        } action: { _, isWide in
+            isWideHeader = isWide
+        }
         .task(id: "\(container.id)-\(container.isRunning)") {
             while !Task.isCancelled && container.isRunning {
                 await appState.refreshStats(for: container.id)
@@ -37,75 +43,123 @@ struct ContainerDetailView: View {
     }
 
     private var headerView: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(container.displayName)
-                        .font(.title3.weight(.semibold))
-                        .lineLimit(1)
+        let pending = appState.pendingContainerActions[container.id]
 
-                    HStack(spacing: 8) {
-                        Text(container.image)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text("·")
-                            .foregroundStyle(.tertiary)
-                        Text(container.shortID)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.tertiary)
-                    }
-                    HStack(spacing: 14) {
-                        if let stats = appState.statsByContainerID[container.id], container.isRunning {
-                            Label(String(format: "CPU %.1f%%", stats.cpuPercent), systemImage: "cpu")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+        return Group {
+            if isWideHeader {
+                HStack(alignment: .center, spacing: 12) {
+                    containerInfoGroup
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
-                            Label(stats.memoryFormatted, systemImage: "memorychip")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                    tabPicker
 
-                        if !container.publicPorts.isEmpty {
-                            HStack(spacing: 6) {
-                                ForEach(container.publicPorts) { port in
-                                    Button {
-                                        if let url = port.localhostURL {
-                                            openURL(url)
-                                        }
-                                    } label: {
-                                        Label("localhost:\(String(port.publicPort ?? 0))", systemImage: "arrow.up.right.square")
-                                            .font(.caption)
-                                    }
-                                    .buttonStyle(.link)
-                                }
-                            }
-                        }
-                    }
+                    actionButtons(pending: pending)
+                        .labelStyle(.iconOnly)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    containerInfoGroup
 
-                Spacer()
-
-                Picker("View", selection: $selectedTab) {
-                    ForEach(DetailTab.allCases, id: \.self) { tab in
-                        Text(tab.rawValue).tag(tab)
+                    HStack(spacing: 12) {
+                        tabPicker
+                        actionButtons(pending: pending)
+                            .labelStyle(.iconOnly)
                     }
+                    .frame(maxWidth: .infinity, alignment: .center)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 140)
-
-                Spacer()
-
-                let pending = appState.pendingContainerActions[container.id]
-
-                actionButtons(pending: pending)
-                    .labelStyle(.iconOnly)
             }
-
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background(.ultraThinMaterial)
+    }
+
+    private var containerInfoGroup: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            containerTitle
+            imageAndID
+            if hasStatsOrPorts {
+                statsAndPorts
+            }
+        }
+    }
+
+    private var containerTitle: some View {
+        Text(container.displayName)
+            .font(.title3.weight(.semibold))
+            .lineLimit(1)
+            .truncationMode(.tail)
+    }
+
+    private var imageAndID: some View {
+        HStack(spacing: 6) {
+            Text(container.image)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Text("·")
+                .foregroundStyle(.tertiary)
+            Text(container.shortID)
+                .font(.caption.monospaced())
+                .foregroundStyle(.tertiary)
+                .fixedSize()
+        }
+    }
+
+    private var hasStatsOrPorts: Bool {
+        (container.isRunning && appState.statsByContainerID[container.id] != nil)
+            || !container.publicPorts.isEmpty
+    }
+
+    private var statsAndPorts: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                if let stats = appState.statsByContainerID[container.id], container.isRunning {
+                    Label(String(format: "CPU %.1f%%", stats.cpuPercent), systemImage: "cpu")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+
+                    Label(stats.memoryFormatted, systemImage: "memorychip")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+
+                if !container.publicPorts.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(container.publicPorts) { port in
+                            Button {
+                                if let url = port.localhostURL {
+                                    openURL(url)
+                                }
+                            } label: {
+                                Label("localhost:\(String(port.publicPort ?? 0))", systemImage: "arrow.up.right.square")
+                                    .font(.caption)
+                                    .lineLimit(1)
+                            }
+                            .buttonStyle(.link)
+                            .fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var tabPicker: some View {
+        Picker("View", selection: $selectedTab) {
+            ForEach(DetailTab.allCases, id: \.self) { tab in
+                Text(tab.rawValue).tag(tab)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(width: isWideHeader ? 140 : 120)
     }
 
     @ViewBuilder

@@ -34,6 +34,7 @@ struct SidebarView: View {
                         Label {
                             Text(stack.name)
                                 .lineLimit(1)
+                                .truncationMode(.tail)
                         } icon: {
                             Circle()
                                 .fill(stackHealthColor(appState.stackHealth(for: stack)))
@@ -55,7 +56,7 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
-        .navigationSplitViewColumnWidth(min: 210, ideal: 230, max: 280)
+        .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
     }
 
     private func stackHealthColor(_ health: StackHealth) -> Color {
