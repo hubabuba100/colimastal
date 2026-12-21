@@ -98,12 +98,8 @@ struct ContainerDetailView: View {
 
                 let pending = appState.pendingContainerActions[container.id]
 
-                ViewThatFits(in: .horizontal) {
-                    actionButtons(pending: pending)
-                        .labelStyle(.titleAndIcon)
-                    actionButtons(pending: pending)
-                        .labelStyle(.iconOnly)
-                }
+                actionButtons(pending: pending)
+                    .labelStyle(.iconOnly)
             }
 
         }

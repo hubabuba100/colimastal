@@ -199,4 +199,54 @@ struct ColimastalTests {
         #expect(stdout == "hello\n")
         #expect(stderr == "oops\n")
     }
+
+    @MainActor
+    @Test("ContainerLogStore clears history and preserves clearedSince across view switches")
+    func logStoreClearAndResume() {
+        let store = ContainerLogStore(maxLines: 5, maxCachedContainers: 2)
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        let initial = [
+            LogLine(timestamp: "00:16:38", message: "old-1", stream: .stdout),
+            LogLine(timestamp: "00:16:39", message: "old-2", stream: .stdout)
+        ]
+
+        #expect(store.resumeSince(for: "c1") == nil)
+        store.append(initial, for: "c1", now: t0)
+        #expect(store.lines(for: "c1").map(\.message) == ["old-1", "old-2"])
+        #expect(store.resumeSince(for: "c1") == 1_000)
+
+        let tClear = Date(timeIntervalSince1970: 1_005)
+        store.clear(containerID: "c1", now: tClear)
+        #expect(store.lines(for: "c1").isEmpty)
+        #expect(store.clearedSince(for: "c1") == 1_005)
+        #expect(store.resumeSince(for: "c1") == 1_005)
+
+        let newLine = LogLine(timestamp: "00:16:46", message: "fresh-1", stream: .stdout)
+        store.append([newLine], for: "c1", now: Date(timeIntervalSince1970: 1_006))
+        #expect(store.lines(for: "c1").map(\.message) == ["fresh-1"])
+    }
+
+    @MainActor
+    @Test("ContainerLogStore deduplicates overlapping lines on resume and caps at maxLines")
+    func logStoreOverlapAndCap() {
+        let store = ContainerLogStore(maxLines: 4, maxCachedContainers: 2)
+        let lines1 = [
+            LogLine(timestamp: "00:00:01", message: "a", stream: .stdout),
+            LogLine(timestamp: "00:00:02", message: "b", stream: .stdout),
+            LogLine(timestamp: "00:00:03", message: "c", stream: .stdout)
+        ]
+        store.append(lines1, for: "c1")
+
+        // Resumed batch overlaps on "b", "c" and adds "d", "e"
+        let resumed = [
+            LogLine(timestamp: "00:00:02", message: "b", stream: .stdout),
+            LogLine(timestamp: "00:00:03", message: "c", stream: .stdout),
+            LogLine(timestamp: "00:00:03", message: "d", stream: .stdout),
+            LogLine(timestamp: "00:00:04", message: "e", stream: .stdout)
+        ]
+        store.append(resumed, for: "c1")
+
+        // Total would be 5 ("a","b","c","d","e"), capped to last 4 ("b","c","d","e")
+        #expect(store.lines(for: "c1").map(\.message) == ["b", "c", "d", "e"])
+    }
 }
