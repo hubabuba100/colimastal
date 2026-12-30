@@ -15,7 +15,16 @@ struct ContainerListView: View {
                 Divider()
             }
 
-            if !appState.isDockerAvailable {
+            if appState.isInitialLoading {
+                VStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.regular)
+                    Text("Connecting to Colima…")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if !appState.isDockerAvailable {
                 ContentUnavailableView {
                     Label("Colima is Stopped", systemImage: "power.circle")
                 } description: {
