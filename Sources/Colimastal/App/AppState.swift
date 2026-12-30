@@ -49,11 +49,24 @@ final class AppState {
     var statsByContainerID: [String: ContainerStats] = [:]
 
     // MARK: - Navigation & UI State
-    var sidebarSelection: SidebarItem? = .dashboard
+    var sidebarSelection: SidebarItem? = .dashboard {
+        didSet {
+            guard sidebarSelection != oldValue else { return }
+            if let selectedContainerID,
+               !filteredContainers.contains(where: { $0.id == selectedContainerID }) {
+                self.selectedContainerID = nil
+            }
+        }
+    }
     var selectedContainerID: String?
     var searchText: String = ""
     var isLoading = false
+    var hasCompletedInitialLoad = false
     var isPerformingAction = false
+
+    var isInitialLoading: Bool {
+        !hasCompletedInitialLoad
+    }
     var pendingContainerActions: [String: ContainerActionKind] = [:]
     var pendingComposeActions: [String: ComposeActionKind] = [:]
     var errorMessage: String?
@@ -202,7 +215,10 @@ final class AppState {
     func refreshAll(silent: Bool = false) async {
         if silent && isColimaTransitioning { return }
         if !silent { isLoading = true }
-        defer { if !silent { isLoading = false } }
+        defer {
+            if !silent { isLoading = false }
+            hasCompletedInitialLoad = true
+        }
 
         do {
             let fetchedProfiles = try await colimaService.listProfiles()

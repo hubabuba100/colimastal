@@ -133,13 +133,23 @@ struct LiveLogsView: View {
     }
 
     private var logsToolbar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             if isWideLayout {
                 searchField
                     .frame(maxWidth: 240)
+            } else if !isSearchPresented {
+                Button {
+                    isSearchPresented = true
+                    isSearchFocused = true
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Find in Logs (⌘F)")
             }
 
-            Spacer()
+            Spacer(minLength: 4)
 
             Toggle(isOn: $showTimestamps) {
                 Label("Timestamps", systemImage: "clock")

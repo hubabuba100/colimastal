@@ -14,8 +14,11 @@ struct ContainerFilesView: View {
     @State private var isTransferring = false
     @State private var errorMessage: String?
     @State private var searchText = ""
+    @State private var isSearchPresented = false
+    @FocusState private var isSearchFocused: Bool
     @State private var showHiddenFiles = true
     @State private var isDropTargeted = false
+    @State private var isWideToolbar = true
 
     // Dialog / Sheet states
     @State private var showNewFolderAlert = false
@@ -103,11 +106,31 @@ struct ContainerFilesView: View {
             } else {
                 toolbarHeader
                 Divider()
+                if isSearchPresented && !isWideToolbar {
+                    findBar
+                    Divider()
+                }
                 breadcrumbBar
                 Divider()
                 fileListContent
                 activeEditsBar
             }
+        }
+        .onGeometryChange(for: Bool.self) { proxy in
+            proxy.size.width >= 560
+        } action: { _, isWide in
+            isWideToolbar = isWide
+        }
+        .background {
+            Button("") {
+                if !isWideToolbar {
+                    isSearchPresented = true
+                }
+                isSearchFocused = true
+            }
+            .keyboardShortcut("f", modifiers: .command)
+            .frame(width: 0, height: 0)
+            .opacity(0)
         }
         .task(id: "\(container.id)-\(container.isRunning)") {
             if container.isRunning {
@@ -188,43 +211,84 @@ struct ContainerFilesView: View {
 
     // MARK: - Subviews
 
+    private var searchField: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .font(.caption)
+            TextField("Filter files…", text: $searchText)
+                .textFieldStyle(.plain)
+                .font(.caption)
+                .focused($isSearchFocused)
+                .onExitCommand {
+                    dismissSearch()
+                }
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .font(.caption)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private var findBar: some View {
+        HStack(spacing: 8) {
+            searchField
+
+            Button("Done") {
+                dismissSearch()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.ultraThinMaterial)
+    }
+
+    private func dismissSearch() {
+        isSearchPresented = false
+        searchText = ""
+        isSearchFocused = false
+    }
+
     private var toolbarHeader: some View {
         HStack(spacing: 8) {
             Button {
                 let parent = ContainerFileService.parentDirectory(of: currentPath)
                 Task { await navigate(to: parent) }
             } label: {
-                Image(systemName: "chevron.up")
+                toolbarIcon("chevron.up")
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
             .disabled(currentPath == "/" || isLoading)
             .help("Parent Directory")
 
-            HStack(spacing: 4) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                    .font(.caption)
-                TextField("Filter files…", text: $searchText)
-                    .textFieldStyle(.plain)
-                    .font(.caption)
-                if !searchText.isEmpty {
-                    Button {
-                        searchText = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                            .font(.caption)
-                    }
-                    .buttonStyle(.plain)
+            if isWideToolbar {
+                searchField
+                    .frame(maxWidth: 220)
+            } else if !isSearchPresented {
+                Button {
+                    isSearchPresented = true
+                    isSearchFocused = true
+                } label: {
+                    toolbarIcon("magnifyingglass")
                 }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Filter Files (⌘F)")
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
-            .frame(maxWidth: 220)
 
-            Spacer()
+            Spacer(minLength: 4)
 
             if isTransferring || isLoading {
                 ProgressView()
@@ -232,7 +296,7 @@ struct ContainerFilesView: View {
             }
 
             Toggle(isOn: $showHiddenFiles) {
-                Image(systemName: "eye")
+                toolbarIcon("eye")
             }
             .toggleStyle(.button)
             .controlSize(.small)
@@ -242,7 +306,7 @@ struct ContainerFilesView: View {
                 goToPathText = currentPath
                 showGoToPathAlert = true
             } label: {
-                Image(systemName: "arrow.right.doc.on.clipboard")
+                toolbarIcon("arrow.right.doc.on.clipboard")
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -252,24 +316,26 @@ struct ContainerFilesView: View {
                 newFolderName = ""
                 showNewFolderAlert = true
             } label: {
-                Label("New Folder", systemImage: "folder.badge.plus")
+                toolbarButtonLabel("New Folder", systemImage: "folder.badge.plus")
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .help("New Folder")
 
             Button {
                 newFileName = ""
                 showNewFileAlert = true
             } label: {
-                Label("New File", systemImage: "doc.badge.plus")
+                toolbarButtonLabel("New File", systemImage: "doc.badge.plus")
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .help("New File")
 
             Button {
                 importFromLocal()
             } label: {
-                Label("Import", systemImage: "square.and.arrow.down")
+                toolbarButtonLabel("Import", systemImage: "square.and.arrow.down")
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -278,7 +344,7 @@ struct ContainerFilesView: View {
             Button {
                 Task { await loadDirectory(currentPath) }
             } label: {
-                Image(systemName: "arrow.clockwise")
+                toolbarIcon("arrow.clockwise")
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -287,6 +353,20 @@ struct ContainerFilesView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(.bar)
+    }
+
+    private func toolbarIcon(_ systemName: String) -> some View {
+        Image(systemName: systemName)
+            .frame(width: 14, height: 14)
+    }
+
+    @ViewBuilder
+    private func toolbarButtonLabel(_ title: String, systemImage: String) -> some View {
+        if isWideToolbar {
+            Label(title, systemImage: systemImage)
+        } else {
+            toolbarIcon(systemImage)
+        }
     }
 
     private var breadcrumbBar: some View {
@@ -357,7 +437,7 @@ struct ContainerFilesView: View {
                                 await loadChildrenIfNeeded(for: node.parentPath)
                             }
                         } else {
-                            FileRowView(item: node.item)
+                            FileRowView(item: node.item, showPermissions: isWideToolbar)
                                 .equatable()
                                 .tag(node.id)
                         }
@@ -727,45 +807,51 @@ struct ContainerFilesView: View {
 
 private struct FileRowView: View, Equatable {
     let item: ContainerFileItem
+    let showPermissions: Bool
 
     nonisolated static func == (lhs: FileRowView, rhs: FileRowView) -> Bool {
-        lhs.item == rhs.item
+        lhs.item == rhs.item && lhs.showPermissions == rhs.showPermissions
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             Image(systemName: item.iconName)
                 .foregroundStyle(item.isDirectory ? Color.accentColor : (item.isSymlink ? Color.purple : Color.secondary))
-                .frame(width: 18)
+                .frame(width: 16)
 
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 Text(item.name)
                     .font(.system(.body, design: .default))
                     .lineLimit(1)
+                    .truncationMode(.middle)
                 if let target = item.symlinkTarget {
                     Text("→ \(target)")
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .truncationMode(.middle)
                 }
             }
+            .frame(minWidth: 60, alignment: .leading)
 
-            Spacer()
+            Spacer(minLength: 4)
 
-            Text(item.permissions)
-                .font(.caption.monospaced())
-                .foregroundStyle(.tertiary)
-                .frame(width: 86, alignment: .leading)
+            if showPermissions {
+                Text(item.permissions)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 78, alignment: .leading)
+            }
 
             Text(item.sizeFormatted)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
-                .frame(width: 72, alignment: .trailing)
+                .frame(width: 58, alignment: .trailing)
 
             Text(item.modifiedText)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.tertiary)
-                .frame(width: 110, alignment: .trailing)
+                .frame(width: showPermissions ? 98 : 86, alignment: .trailing)
         }
         .padding(.vertical, 2)
     }

@@ -30,7 +30,16 @@ struct ImagesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !appState.isDockerAvailable {
+            if appState.isInitialLoading {
+                VStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.regular)
+                    Text("Connecting to Colima…")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if !appState.isDockerAvailable {
                 ContentUnavailableView("Colima is Stopped", systemImage: "power.circle")
             } else if filteredImages.isEmpty {
                 ContentUnavailableView(
@@ -118,7 +127,16 @@ struct VolumesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !appState.isDockerAvailable {
+            if appState.isInitialLoading {
+                VStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.regular)
+                    Text("Connecting to Colima…")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if !appState.isDockerAvailable {
                 ContentUnavailableView("Colima is Stopped", systemImage: "power.circle")
             } else if filteredVolumes.isEmpty {
                 ContentUnavailableView(

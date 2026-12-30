@@ -16,75 +16,97 @@ struct DashboardView: View {
                     ColimaLogPanel()
                 }
 
-                LazyVGrid(columns: columns, spacing: 12) {
-                    metricCard(
-                        title: "Containers",
-                        value: "\(appState.runningCount)",
-                        subtitle: "\(appState.containers.count) total · \(appState.stoppedCount) stopped",
-                        systemImage: "shippingbox.fill",
-                        tint: .green
-                    ) {
-                        appState.sidebarSelection = .allContainers
+                if appState.isInitialLoading {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                            .controlSize(.regular)
+                        Text("Connecting to Colima…")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
                     }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 48)
+                } else {
+                    LazyVGrid(columns: columns, spacing: 12) {
+                        metricCard(
+                            title: "Containers",
+                            value: "\(appState.runningCount)",
+                            subtitle: "\(appState.containers.count) total · \(appState.stoppedCount) stopped",
+                            systemImage: "shippingbox.fill",
+                            tint: .green
+                        ) {
+                            appState.sidebarSelection = .allContainers
+                        }
 
-                    let healthyStacks = appState.composeStacks.filter {
-                        appState.stackHealth(for: $0) == .allRunning
-                    }.count
-                    metricCard(
-                        title: "Compose",
-                        value: "\(appState.composeStacks.count)",
-                        subtitle: "\(healthyStacks) fully running",
-                        systemImage: "square.stack.3d.up.fill",
-                        tint: .blue
-                    ) {
-                        if let first = appState.composeStacks.first {
-                            appState.sidebarSelection = .composeStack(first.name)
+                        let healthyStacks = appState.composeStacks.filter {
+                            appState.stackHealth(for: $0) == .allRunning
+                        }.count
+                        metricCard(
+                            title: "Compose",
+                            value: "\(appState.composeStacks.count)",
+                            subtitle: "\(healthyStacks) fully running",
+                            systemImage: "square.stack.3d.up.fill",
+                            tint: .blue
+                        ) {
+                            if let first = appState.composeStacks.first {
+                                appState.sidebarSelection = .composeStack(first.name)
+                            }
+                        }
+
+                        metricCard(
+                            title: "Images",
+                            value: "\(appState.images.count)",
+                            subtitle: "\(appState.totalImagesSizeFormatted) · \(appState.inactiveImagesCount) inactive",
+                            systemImage: "opticaldisc",
+                            tint: .purple
+                        ) {
+                            appState.sidebarSelection = .images
+                        }
+
+                        metricCard(
+                            title: "Volumes",
+                            value: "\(appState.volumes.count)",
+                            subtitle: "\(appState.inactiveVolumesCount) inactive",
+                            systemImage: "externaldrive.fill",
+                            tint: .orange
+                        ) {
+                            appState.sidebarSelection = .volumes
                         }
                     }
 
-                    metricCard(
-                        title: "Images",
-                        value: "\(appState.images.count)",
-                        subtitle: "\(appState.totalImagesSizeFormatted) · \(appState.inactiveImagesCount) inactive",
-                        systemImage: "opticaldisc",
-                        tint: .purple
-                    ) {
-                        appState.sidebarSelection = .images
-                    }
-
-                    metricCard(
-                        title: "Volumes",
-                        value: "\(appState.volumes.count)",
-                        subtitle: "\(appState.inactiveVolumesCount) inactive",
-                        systemImage: "externaldrive.fill",
-                        tint: .orange
-                    ) {
-                        appState.sidebarSelection = .volumes
-                    }
+                    runningContainersSection
                 }
-
-                runningContainersSection
             }
             .padding(20)
         }
         .navigationTitle("Dashboard")
-        .navigationSubtitle(appState.isDockerAvailable ? "Colima Running" : "Colima Stopped")
+        .navigationSubtitle(
+            appState.isInitialLoading
+                ? "Connecting…"
+                : (appState.isDockerAvailable ? "Colima Running" : "Colima Stopped")
+        )
     }
 
     private var colimaCard: some View {
         let profile = appState.activeProfile
         let isRunning = profile?.isRunning ?? false
+        let isConnecting = appState.isInitialLoading
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                Circle()
-                    .fill(isRunning ? Color.green : Color.secondary.opacity(0.45))
-                    .frame(width: 9, height: 9)
+                if isConnecting {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Circle()
+                        .fill(isRunning ? Color.green : Color.secondary.opacity(0.45))
+                        .frame(width: 9, height: 9)
+                }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Colima · \(profile?.name ?? appState.selectedProfileName)")
                         .font(.headline)
-                    Text(isRunning ? "Running" : "Stopped")
+                    Text(isConnecting ? "Connecting to Colima…" : (isRunning ? "Running" : "Stopped"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -98,7 +120,7 @@ struct DashboardView: View {
                         Label(isRunning ? "Stop" : "Start", systemImage: isRunning ? "stop.fill" : "play.fill")
                     }
                     .controlSize(.small)
-                    .disabled(appState.isColimaTransitioning)
+                    .disabled(isConnecting || appState.isColimaTransitioning)
 
                     if isRunning {
                         Button {

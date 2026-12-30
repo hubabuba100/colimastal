@@ -10,7 +10,21 @@ struct ContainerListView: View {
         @Bindable var state = appState
 
         VStack(spacing: 0) {
-            if !appState.isDockerAvailable {
+            if let stack = appState.selectedComposeStack {
+                composeStackHeader(stack)
+                Divider()
+            }
+
+            if appState.isInitialLoading {
+                VStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.regular)
+                    Text("Connecting to Colima…")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if !appState.isDockerAvailable {
                 ContentUnavailableView {
                     Label("Colima is Stopped", systemImage: "power.circle")
                 } description: {
@@ -44,46 +58,7 @@ struct ContainerListView: View {
             }
         }
         .navigationTitle(navigationTitle)
-        .navigationSubtitle(containerSubtitle)
-        .toolbar {
-            if let stack = appState.selectedComposeStack {
-                let pending = appState.pendingComposeActions[stack.name]
-
-                ToolbarItemGroup(placement: .navigation) {
-                    Button {
-                        Task { await appState.composeStart(stack: stack) }
-                    } label: {
-                        toolbarActionLabel("Start", systemImage: "play.fill", isLoading: pending == .starting)
-                    }
-                    .help("Start Stack")
-                    .disabled(pending != nil || appState.isPerformingAction)
-
-                    Button {
-                        Task { await appState.composeStop(stack: stack) }
-                    } label: {
-                        toolbarActionLabel("Stop", systemImage: "stop.fill", isLoading: pending == .stopping)
-                    }
-                    .help("Stop Stack")
-                    .disabled(pending != nil || appState.isPerformingAction)
-
-                    Button {
-                        Task { await appState.composeRestart(stack: stack) }
-                    } label: {
-                        toolbarActionLabel("Restart", systemImage: "arrow.clockwise", isLoading: pending == .restarting)
-                    }
-                    .help("Restart Stack")
-                    .disabled(pending != nil || appState.isPerformingAction)
-
-                    Button {
-                        Task { await appState.composeDown(stack: stack) }
-                    } label: {
-                        toolbarActionLabel("Down", systemImage: "trash", isLoading: pending == .removing)
-                    }
-                    .help("Compose Down")
-                    .disabled(pending != nil || appState.isPerformingAction)
-                }
-            }
-        }
+        .navigationSubtitle(navigationSubtitle)
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleDrop(providers: providers)
         }
@@ -93,6 +68,77 @@ struct ContainerListView: View {
                     .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6]))
                     .padding(6)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func composeStackHeader(_ stack: ComposeStack) -> some View {
+        let pending = appState.pendingComposeActions[stack.name]
+        let health = appState.stackHealth(for: stack)
+
+        HStack(spacing: 8) {
+            Circle()
+                .fill(stackHealthColor(health))
+                .frame(width: 8, height: 8)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(stack.name)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Text(containerSubtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 6)
+
+            HStack(spacing: 4) {
+                Button {
+                    Task { await appState.composeStart(stack: stack) }
+                } label: {
+                    toolbarActionLabel("Start", systemImage: "play.fill", isLoading: pending == .starting)
+                }
+                .help("Start Stack")
+
+                Button {
+                    Task { await appState.composeStop(stack: stack) }
+                } label: {
+                    toolbarActionLabel("Stop", systemImage: "stop.fill", isLoading: pending == .stopping)
+                }
+                .help("Stop Stack")
+
+                Button {
+                    Task { await appState.composeRestart(stack: stack) }
+                } label: {
+                    toolbarActionLabel("Restart", systemImage: "arrow.clockwise", isLoading: pending == .restarting)
+                }
+                .help("Restart Stack")
+
+                Button {
+                    Task { await appState.composeDown(stack: stack) }
+                } label: {
+                    toolbarActionLabel("Down", systemImage: "trash", isLoading: pending == .removing)
+                }
+                .help("Compose Down")
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(pending != nil || appState.isPerformingAction)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private func stackHealthColor(_ health: StackHealth) -> Color {
+        switch health {
+        case .allRunning: return .green
+        case .partial: return .orange
+        case .stopped: return .red
         }
     }
 
@@ -113,13 +159,20 @@ struct ContainerListView: View {
         return count == 1 ? "1 container" : "\(count) containers"
     }
 
+    private var navigationSubtitle: String {
+        if case .composeStack = appState.sidebarSelection {
+            return ""
+        }
+        return containerSubtitle
+    }
+
     private var navigationTitle: String {
         switch appState.sidebarSelection {
         case .dashboard: return "Dashboard"
         case .allContainers, .none: return "All Containers"
         case .runningContainers: return "Running"
         case .stoppedContainers: return "Stopped"
-        case .composeStack(let name): return name
+        case .composeStack: return "Compose"
         case .images: return "Images"
         case .volumes: return "Volumes"
         }
@@ -192,16 +245,20 @@ private struct ContainerRowView: View {
                     Text(container.displayName)
                         .font(.body.weight(.medium))
                         .lineLimit(1)
+                        .truncationMode(.tail)
 
                     if case .composeStack = appState.sidebarSelection {
                         EmptyView()
                     } else if let project = container.composeProject {
                         Text(project)
                             .font(.caption2)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
                             .background(.quaternary, in: Capsule())
                             .foregroundStyle(.secondary)
+                            .frame(maxWidth: 100)
                     }
                 }
 
@@ -222,12 +279,12 @@ private struct ContainerRowView: View {
                 }
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 3)
 
             let pending = appState.pendingContainerActions[container.id]
 
             if !container.publicPorts.isEmpty || pending != nil || isHovering {
-                VStack(alignment: .trailing, spacing: 4) {
+                VStack(alignment: .trailing, spacing: 2) {
                     if !container.publicPorts.isEmpty {
                         HStack(spacing: 4) {
                             ForEach(container.publicPorts.prefix(2)) { port in
@@ -261,6 +318,7 @@ private struct ContainerRowView: View {
                                     }
                                 } label: {
                                     Image(systemName: container.isRunning ? "stop.fill" : "play.fill")
+                                        .font(.caption)
                                 }
                                 .buttonStyle(.borderless)
                                 .help(container.isRunning ? "Stop" : "Start")
@@ -270,6 +328,7 @@ private struct ContainerRowView: View {
                                         appState.openShell(for: container)
                                     } label: {
                                         Image(systemName: "terminal")
+                                            .font(.caption)
                                     }
                                     .buttonStyle(.borderless)
                                     .help("Open Shell")
@@ -280,7 +339,8 @@ private struct ContainerRowView: View {
                 }
             }
         }
-        .padding(.vertical, 4)
+        .frame(minHeight: 40)
+        .padding(.vertical, 3)
         .onHover { hovering in
             isHovering = hovering
         }
